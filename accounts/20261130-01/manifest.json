@@ -1,0 +1,7 @@
+{
+  "account": "20261130-01",
+  "bytes": 809,
+  "file": "snapshots/3ad68adef62b85c4b2755bf3f857527eb714bd19f60ae147dcd3512ffedb6498.aesgcm",
+  "format": "aql-aes256gcm-v2",
+  "sha256": "3ad68adef62b85c4b2755bf3f857527eb714bd19f60ae147dcd3512ffedb6498"
+}

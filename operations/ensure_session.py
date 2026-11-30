@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import shlex
 import sqlite3
 import subprocess
@@ -51,9 +52,14 @@ def pid_matches(pid, script, option, path):
     try:
         proc = Path('/proc')/str(pid)
         args = [os.fsdecode(v) for v in (proc/'cmdline').read_bytes().split(b'\0') if v]
-        cwd = (proc/'cwd').resolve(strict=True)
         def same(arg, expected):
-            return (cwd/arg).resolve() == expected.resolve()
+            candidate = Path(arg)
+            if not candidate.is_absolute():
+                try:
+                    candidate = (proc/'cwd').resolve(strict=True)/candidate
+                except OSError:
+                    return False
+            return candidate.resolve() == expected.resolve()
         has_script = any(Path(v).name == script.name and same(v, script) for v in args[1:])
         for i,value in enumerate(args):
             if value == option and i+1 < len(args):
@@ -140,16 +146,24 @@ def dependencies(a):
 def compare_chain(local, remote):
     def read(path):
         return sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=8)
+    from quant_lab.assistant.journal import Journal
     with closing(read(local)) as left, closing(read(remote)) as right:
         for db in (left,right):
             db.execute('PRAGMA query_only=ON')
             db.execute('BEGIN')
         if left.execute('PRAGMA quick_check').fetchone() != ('ok',):
             raise Blocked('local_invalid','local SQLite integrity check failed')
+        left.row_factory = sqlite3.Row
+        try:
+            Journal.verify(SimpleNamespace(db=left))
+        except ValueError as exc:
+            raise Blocked('local_invalid','local ledger hash chain failed verification') from exc
+        finally:
+            left.row_factory = None
         tail = 'SELECT seq,hash FROM events ORDER BY seq DESC LIMIT 1'
         a, b = left.execute(tail).fetchone(), right.execute(tail).fetchone()
-        if not a or not b:
-            raise Blocked('local_invalid','one ledger has no account genesis')
+        if not a or not b or left.execute('SELECT count(*) FROM events').fetchone()[0] != a[0]:
+            raise Blocked('local_invalid','empty or discontinuous local journal')
         shared = min(a[0],b[0])
         get = 'SELECT hash FROM events WHERE seq=?'
         if left.execute(get,(shared,)).fetchone() != right.execute(get,(shared,)).fetchone():
@@ -236,6 +250,7 @@ def install_new_ledger(a, private):
 
 
 def cold_start(a):
+    sys.path.insert(0,str(a.engine))
     lease = GitLease(a.repo,remote=a.remote)
     _, owner = lease.read()
     if owner.get('expires_at',0)>time.time():

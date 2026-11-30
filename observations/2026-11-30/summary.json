@@ -1,0 +1,40 @@
+{
+  "as_of_utc": "2026-11-30T15:00:00Z",
+  "code_commit": "7e11b663a51121e5bb60882d89816dd6e61ce4f9",
+  "scope": "美股开市期间公开行情预采集。交接包待提供，原模拟账户尚未恢复。",
+  "source": "Yahoo Finance Chart, 1m, regular session",
+  "timezone": "UTC",
+  "bar_end_convention": "本分钟取得回执时，最新已完成的一分钟线的结束时间。",
+  "task_start_utc": "2026-11-30T14:52:00Z",
+  "first_capture_utc": "2026-11-30T14:56:00Z",
+  "open_symbols": [
+    "AAPL",
+    "MSFT"
+  ],
+  "missing_minutes_within_task_inclusive": [
+    [
+      "2026-11-30T14:52:00Z",
+      "2026-11-30T14:55:00Z"
+    ]
+  ],
+  "missing_symbol_minutes": 8,
+  "quote_rows": 10,
+  "verified_raw_receipts": 10,
+  "complete_capture_minutes": 5,
+  "both_symbols_current_bar_minutes": 5,
+  "trailing_exact_bar_minutes": 5,
+  "duplicate_rows": 0,
+  "duplicate_receipts": 0,
+  "invalid_rows": 0,
+  "fetch_errors": 0,
+  "source_bar_lag_minutes": {
+    "0": 10
+  },
+  "account_decisions_submitted_this_run": 0,
+  "paper_orders_submitted_this_run": 0,
+  "paper_fills_generated_by_this_run": 0,
+  "original_account_cash": null,
+  "original_account_positions": null,
+  "original_account_fills": null,
+  "account_and_decision_validation": "pending_handoff"
+}

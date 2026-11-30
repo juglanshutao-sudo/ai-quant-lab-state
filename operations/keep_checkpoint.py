@@ -68,6 +68,24 @@ def db_read(path, query, params=()):
         return db.execute(query, params).fetchone()
 
 
+def materialize_account(repo: Path, base: str, target: Path):
+    """Export encrypted files from the exact Git revision into an empty private directory."""
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "-C", str(repo), "archive", base, "--", ACCOUNT],
+                       stdout=archive, check=True, timeout=150)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive, mode="r|") as tree:
+            for entry in tree:
+                if entry.isdir():
+                    continue
+                if not entry.isfile() or not account_path(entry.name):
+                    raise ValueError("unexpected account file in remote checkpoint")
+                file = target / entry.name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                with tree.extractfile(entry) as src, file.open("xb") as out:
+                    shutil.copyfileobj(src, out)
+
+
 def startup(args, lease):
     base = lease.remote_head("refs/heads/main")
     if not base:
@@ -82,20 +100,7 @@ def startup(args, lease):
         raise ValueError("remote account exists without manifest")
     with tempfile.TemporaryDirectory(prefix="verify-remote-paper-") as tmp:
         target = Path(tmp)
-        with tempfile.TemporaryFile() as archive:
-            subprocess.run(["git", "-C", str(args.repo), "archive", base, "--", ACCOUNT],
-                           stdout=archive, check=True, timeout=150)
-            archive.seek(0)
-            with tarfile.open(fileobj=archive, mode="r|") as tree:
-                for entry in tree:
-                    if entry.isdir():
-                        continue
-                    if not entry.isfile() or not account_path(entry.name):
-                        raise ValueError("unexpected account file in remote checkpoint")
-                    file = target / entry.name
-                    file.parent.mkdir(parents=True, exist_ok=True)
-                    with tree.extractfile(entry) as src, file.open("xb") as out:
-                        shutil.copyfileobj(src, out)
+        materialize_account(args.repo, base, target)
         verified = run_checkpoint(args, "verify", target)
     matching = db_read(args.db, "SELECT hash FROM events WHERE seq=?", (verified["seq"],))
     if matching != (verified["head"],):
@@ -145,10 +150,11 @@ class Coordinator:
         self.gate_lock = threading.RLock()
         self.child = None
         self.heartbeat_failure = None
+        self.confirmed = False
 
     def gate(self, status):
         with self.gate_lock:
-            if self.stop.is_set():
+            if self.stop.is_set() or not self.confirmed:
                 return
             data = {"owner": self.lease.owner, "valid_until_epoch": status["expires_at"],
                     "coordinator_pid": os.getpid(), "watch_pid": self.child.pid if self.child else None}
@@ -196,6 +202,7 @@ class Coordinator:
             if self.stop.is_set():
                 raise LeaseError("coordinator stopped before publishing")
             status = (lease.publish(tip, expected) if tip != expected else lease.renew())
+        self.confirmed = True
         self.gate(status)
         log("checkpoint_confirmed", commit=tip, seq=saved["seq"], chain_head=saved["head"])
         return tip, int(saved["seq"])
@@ -206,13 +213,13 @@ class Coordinator:
         self.lease.acquire()
         worker = None
         try:
+            worker = threading.Thread(target=self.heartbeat, daemon=True)
+            worker.start()
             expected, _ = startup(args, self.lease)
             # The first successful snapshot also renews the lease and opens the gate.
             expected, saved_seq = self.snapshot(expected)
             if args.once:
                 return
-            worker = threading.Thread(target=self.heartbeat, daemon=True)
-            worker.start()
             if args.watch_command:
                 self.child = subprocess.Popen([*args.watch_command, "--lease-gate", str(args.gate)])
                 self.gate(self.lease.check())

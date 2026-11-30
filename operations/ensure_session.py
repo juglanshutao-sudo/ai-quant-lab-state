@@ -71,6 +71,25 @@ def pid_matches(pid, script, option, path):
         return False
 
 
+def owns_lock(pid, path):
+    """Check Linux flock's PID and inode when a sandbox hides a process's working directory."""
+    if type(pid) is not int or pid<1:
+        return False
+    try:
+        st=path.stat()
+        identity = (os.major(st.st_dev), os.minor(st.st_dev), st.st_ino)
+        for line in Path('/proc/locks').read_text().splitlines():
+            parts=line.split()
+            if len(parts)<8 or parts[1]!='FLOCK' or parts[3:5]!=['WRITE',str(pid)]:
+                continue
+            major,minor,inode=parts[5].split(':')
+            if (int(major,16),int(minor,16),int(inode))==identity:
+                return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def local_status(a):
     coord = held(a.runtime/'checkpoint-coordinator.lock')
     writer = held(a.runtime/'paper.sqlite.watch.lock')
@@ -87,10 +106,14 @@ def local_status(a):
     except (TypeError, ValueError):
         left = 0
     coordinator_pid, watcher_pid = gate.get('coordinator_pid'), gate.get('watch_pid')
-    if coord and writer and left > 55 and pid_matches(coordinator_pid, a.coordinator, '--db', a.db) and pid_matches(
-            watcher_pid, a.watcher, '--lease-gate', a.gate):
-        return {'status':'healthy', 'coordinator_pid':coordinator_pid, 'watch_pid':watcher_pid,
-                'lease_valid_until_epoch':gate['valid_until_epoch']}
+    if coord and writer and left>55:
+        coord_matches = pid_matches(coordinator_pid,a.coordinator,'--db',a.db) or owns_lock(
+            coordinator_pid,a.runtime/'checkpoint-coordinator.lock')
+        watch_matches = pid_matches(watcher_pid,a.watcher,'--lease-gate',a.gate) or owns_lock(
+            watcher_pid,a.runtime/'paper.sqlite.watch.lock')
+        if coord_matches and watch_matches:
+            return {'status':'healthy', 'coordinator_pid':coordinator_pid, 'watch_pid':watcher_pid,
+                    'lease_valid_until_epoch':gate['valid_until_epoch']}
     if writer and not coord:
         return {'status':'writer_conflict', 'message':'local writer owns the account lock without the managed coordinator'}
     if coord and writer:

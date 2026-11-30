@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,9 +49,18 @@ def pid_matches(pid, script, option, path):
     if type(pid) is not int or pid < 1:
         return False
     try:
-        argv = (Path('/proc')/str(pid)/'cmdline').read_bytes().split(b'\0')
-        i = argv.index(os.fsencode(option))
-        return os.fsencode(str(script)) in argv and argv[i+1] == os.fsencode(str(path))
+        proc = Path('/proc')/str(pid)
+        args = [os.fsdecode(v) for v in (proc/'cmdline').read_bytes().split(b'\0') if v]
+        cwd = (proc/'cwd').resolve(strict=True)
+        def same(arg, expected):
+            return (cwd/arg).resolve() == expected.resolve()
+        has_script = any(Path(v).name == script.name and same(v, script) for v in args[1:])
+        for i,value in enumerate(args):
+            if value == option and i+1 < len(args):
+                return has_script and same(args[i+1], path)
+            if value.startswith(option+'='):
+                return has_script and same(value[len(option)+1:],path)
+        return False
     except (OSError, IndexError, ValueError):
         return False
 
@@ -197,25 +207,35 @@ def install_new_ledger(a, private):
     # Publish complete receipts first, and the database last; existing files always win races.
     raw = a.runtime/'raw'
     conflicts = [raw, a.db,*[Path(str(a.db)+s) for s in ('-wal','-shm','-journal')]]
-    if any(os.path.lexists(path) for path in conflicts):
-        raise Blocked('local_orphan','existing database, raw receipts or SQLite sidecars require reconciliation')
-    raw.mkdir(mode=0o700)
+    if any(os.path.lexists(path) for path in conflicts[1:]) or raw.is_symlink() or (raw.exists() and not raw.is_dir()):
+        raise Blocked('local_orphan','existing database, unexpected raw path or SQLite sidecars require reconciliation')
+    expected = {p.name:p for p in (private/'raw').iterdir()}
+    created = not raw.exists()
+    if created:
+        raw.mkdir(mode=0o700)
+    for path in raw.iterdir():
+        if path.is_symlink() or not path.is_file() or path.name not in expected:
+            raise Blocked('local_orphan','unidentified local receipts preserved',file=path.name)
+        with path.open('rb') as old, expected[path.name].open('rb') as new:
+            if hashlib.file_digest(old,'sha256').digest() != hashlib.file_digest(new,'sha256').digest():
+                raise Blocked('local_orphan','local receipt differs from verified checkpoint',file=path.name)
     added = []
     try:
-        for original in (private/'raw').iterdir():
-            target = raw/original.name
-            os.link(original,target)
-            added.append(target)
+        for name,original in expected.items():
+            target = raw/name
+            if not target.exists():
+                os.link(original,target)
+                added.append(target)
         os.link(private/'paper.sqlite',a.db)
     except BaseException:
         for path in added:
             path.unlink(missing_ok=True)
-        raw.rmdir()
+        if created:
+            raw.rmdir()
         raise
 
 
 def cold_start(a):
-    dependencies(a)
     lease = GitLease(a.repo,remote=a.remote)
     _, owner = lease.read()
     if owner.get('expires_at',0)>time.time():

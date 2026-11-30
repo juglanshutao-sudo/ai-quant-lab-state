@@ -1,5 +1,5 @@
 {
-  "as_of_utc": "2026-11-30T15:00:00Z",
+  "as_of_utc": "2026-11-30T15:11:00Z",
   "code_commit": "7e11b663a51121e5bb60882d89816dd6e61ce4f9",
   "scope": "美股开市期间公开行情预采集。交接包待提供，原模拟账户尚未恢复。",
   "source": "Yahoo Finance Chart, 1m, regular session",
@@ -18,17 +18,17 @@
     ]
   ],
   "missing_symbol_minutes": 8,
-  "quote_rows": 10,
-  "verified_raw_receipts": 10,
-  "complete_capture_minutes": 5,
-  "both_symbols_current_bar_minutes": 5,
-  "trailing_exact_bar_minutes": 5,
+  "quote_rows": 32,
+  "verified_raw_receipts": 32,
+  "complete_capture_minutes": 16,
+  "both_symbols_current_bar_minutes": 16,
+  "trailing_exact_bar_minutes": 16,
   "duplicate_rows": 0,
   "duplicate_receipts": 0,
   "invalid_rows": 0,
   "fetch_errors": 0,
   "source_bar_lag_minutes": {
-    "0": 10
+    "0": 32
   },
   "account_decisions_submitted_this_run": 0,
   "paper_orders_submitted_this_run": 0,

@@ -1,7 +1,7 @@
 {
   "account": "20261130-01",
-  "bytes": 4655,
-  "file": "snapshots/f5065468ad94f8941a2ed2cd01b4e0fb58db9c99be0942f2b881bb91a9088bec.aesgcm",
+  "bytes": 4702,
+  "file": "snapshots/affb0395eb41c62d974d063176d4330f5f9905c9c5d58ec8015cab08c345c04b.aesgcm",
   "format": "aql-aes256gcm-v2",
-  "sha256": "f5065468ad94f8941a2ed2cd01b4e0fb58db9c99be0942f2b881bb91a9088bec"
+  "sha256": "affb0395eb41c62d974d063176d4330f5f9905c9c5d58ec8015cab08c345c04b"
 }
